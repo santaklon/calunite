@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"strconv"
@@ -39,6 +40,7 @@ func (fs justFilesFilesystem) Open(name string) (http.File, error) {
 }
 
 func serve() {
+	_ = mime.AddExtensionType(".ics", "text/calendar; charset=utf-8")
 	var fileSystem http.FileSystem = http.Dir(".")
 	nav, err := strconv.ParseBool(FileNavigation)
 	if err == nil && !nav {
