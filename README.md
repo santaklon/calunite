@@ -18,6 +18,7 @@ This is where **CalUnite** comes in:
 - Combine [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545) calendars (.ics) using URLs or local paths
 - Supports multiple calendars with a single config file
 - Custom formatting of event titles for different calendars
+- Free/busy mode: share availability without appointment details
 - Calendar aliases (private or publicly served)
 - Recursive merging (with cycle detection)
 - Combined calendars are immediately served with a webserver

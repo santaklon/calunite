@@ -21,6 +21,13 @@ var logLevels = map[string]slog.Level{
 type CalEntry struct {
 	Title       *string  `yaml:"title"`
 	EventFormat *string  `yaml:"event_format"`
+	FreeBusy    *bool    `yaml:"free_busy"`        // strip all details, keep only times
+	BusyText    *string  `yaml:"busy_text"`        // title for busy events in free_busy mode (default "Busy")
+	TentText    *string  `yaml:"tentative_text"`   // title for tentative events in free_busy mode (default "Tentative")
+	OofText     *string  `yaml:"oof_text"`         // title for out-of-office events in free_busy mode (default "Out of office")
+	FreeText    *string  `yaml:"free_text"`        // title for free overrides of recurring events (default "Free")
+	Prefix      *string  `yaml:"status_prefix"`    // prefix for all free_busy titles, e.g. "N.G." -> "N.G. Busy"
+	Refresh     *string  `yaml:"refresh_interval"` // ISO 8601 duration hint for subscribing clients, e.g. PT15M
 	Urls        []string `yaml:"urls"`
 }
 type CalDatum struct {

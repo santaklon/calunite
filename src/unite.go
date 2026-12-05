@@ -20,6 +20,14 @@ const DEFAULT_TITLE string = "Calunite Calendar"
 // a hanging source must not block the merge job forever
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
+// properties kept inside a VEVENT in free_busy mode (whitelist, everything else is dropped)
+var freeBusyKeep = map[string]bool{
+	"UID": true, "DTSTAMP": true, "DTSTART": true, "DTEND": true, "DURATION": true,
+	"RRULE": true, "RDATE": true, "EXDATE": true, "RECURRENCE-ID": true,
+	"SEQUENCE": true, "STATUS": true, "CREATED": true, "LAST-MODIFIED": true,
+	"X-MICROSOFT-CDO-BUSYSTATUS": true, "X-MICROSOFT-CDO-ALLDAYEVENT": true,
+}
+
 func fetchFile(name string) (string, error) {
 	slog.Debug(fmt.Sprintf("Fetching file %v", name))
 	content, err := os.ReadFile(name)
@@ -152,6 +160,104 @@ func (calEntry *CalEntry) formatSUMMARY(originalLine string) string {
 	return originalLine
 }
 
+func (calEntry *CalEntry) freeBusy() bool {
+	return calEntry.FreeBusy != nil && *calEntry.FreeBusy
+}
+
+// title of an event in free_busy mode: configured or default label,
+// preceded by the optional status_prefix (e.g. "N.G. Busy")
+func (calEntry *CalEntry) statusTitle(label *string, fallback string) string {
+	title := fallback
+	if label != nil {
+		title = *label
+	}
+	if calEntry.Prefix != nil && strings.TrimSpace(*calEntry.Prefix) != "" {
+		title = strings.TrimSpace(*calEntry.Prefix) + " " + title
+	}
+	return escapeText(title)
+}
+
+// escape a TEXT value according to RFC 5545 section 3.3.11
+func escapeText(s string) string {
+	return strings.NewReplacer("\\", "\\\\", ";", "\\;", ",", "\\,", "\n", "\\n").Replace(s)
+}
+
+// reduce one event (unfolded lines incl. BEGIN/END) to free/busy information.
+// returns nil if the event does not block time (free, transparent, cancelled).
+// such an event is kept as transparent "Free" if it overrides an occurrence of a
+// recurring event (RECURRENCE-ID), otherwise that occurrence would show as busy.
+func (calEntry *CalEntry) anonymize(event []string) []string {
+	var out []string
+	depth := 0
+	status := ""
+	free := false
+	override := false
+	for _, line := range event {
+		name := propName(line)
+		if name == "BEGIN" {
+			depth++
+			if depth == 1 {
+				out = append(out, line)
+			}
+			continue
+		}
+		if name == "END" {
+			if depth == 1 {
+				title := calEntry.statusTitle(calEntry.BusyText, "Busy")
+				switch {
+				case free:
+					title = calEntry.statusTitle(calEntry.FreeText, "Free")
+					out = append(out, "TRANSP:TRANSPARENT")
+				case status == "TENTATIVE":
+					title = calEntry.statusTitle(calEntry.TentText, "Tentative")
+				case status == "OOF":
+					title = calEntry.statusTitle(calEntry.OofText, "Out of office")
+				}
+				// insert title right before END:VEVENT
+				out = append(out, "SUMMARY:"+title, "CLASS:PUBLIC", line)
+			}
+			depth--
+			continue
+		}
+		if depth != 1 {
+			// nested components (e.g. VALARM) are dropped completely
+			continue
+		}
+		value := strings.ToUpper(strings.TrimSpace(propValue(line)))
+		switch name {
+		case "RECURRENCE-ID":
+			override = true
+		case "TRANSP":
+			if value == "TRANSPARENT" {
+				free = true
+			}
+			// TRANSP is set explicitly at the end for free events
+			continue
+		case "STATUS":
+			if value == "CANCELLED" {
+				free = true
+			}
+			if value == "TENTATIVE" {
+				status = "TENTATIVE"
+			}
+		case "X-MICROSOFT-CDO-BUSYSTATUS":
+			if value == "FREE" {
+				free = true
+			}
+			if value == "TENTATIVE" || value == "OOF" {
+				status = value
+			}
+		}
+		if freeBusyKeep[name] {
+			out = append(out, line)
+		}
+	}
+	if free && !override {
+		return nil
+	}
+	return out
+}
+
 // extracts VEVENTs (processed) and VTIMEZONE definitions of a calendar
 func (calEntry *CalEntry) extract(calendar string) (events string, timezones map[string]string) {
 	var sbEvents strings.Builder
@@ -199,9 +305,13 @@ func (calEntry *CalEntry) extract(calendar string) (events string, timezones map
 			}
 			timezones[tzid] = sb.String()
 		case "VEVENT":
-			for i, l := range block {
-				if propName(l) == "SUMMARY" {
-					block[i] = calEntry.formatSUMMARY(l)
+			if calEntry.freeBusy() {
+				block = calEntry.anonymize(block)
+			} else {
+				for i, l := range block {
+					if propName(l) == "SUMMARY" {
+						block[i] = calEntry.formatSUMMARY(l)
+					}
 				}
 			}
 			for _, l := range block {
@@ -247,6 +357,11 @@ func (entry *CalEntry) fetchAndMerge() (string, error) {
 	sbMerged.WriteString("PRODID:-//")
 	sbMerged.WriteString(ProdID)
 	sbMerged.WriteString("//NONSGML v1.0//EN\r\n")
+	// optional refresh hint for subscribing clients (RFC 7986 + Microsoft extension)
+	if entry.Refresh != nil {
+		sbMerged.WriteString("REFRESH-INTERVAL;VALUE=DURATION:" + *entry.Refresh + "\r\n")
+		sbMerged.WriteString("X-PUBLISHED-TTL:" + *entry.Refresh + "\r\n")
+	}
 
 	for _, id := range slices.Sorted(maps.Keys(timezones)) {
 		sbMerged.WriteString(timezones[id])

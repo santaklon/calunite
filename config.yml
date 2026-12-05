@@ -20,6 +20,20 @@ for/family.ics: # subdirectories are also supported
                          # note: cyclic definitions would lead to exponential growth and are unsupported
     - .birthdays.ics
 
+# free/busy mode: only times are published, all details (title, description, location,
+# attendees, alarms ...) are removed. Free, transparent and cancelled events are skipped.
+person-8f3kq2.ics:   # random token in the name = unguessable URL (no dot prefix, dot files are not served)
+  title: Person (availability)
+  free_busy: true     # optional, default false
+  status_prefix: N.G.  # optional, prepended to every title below, e.g. "N.G. Busy"
+  busy_text: Busy      # optional, title of busy events (default "Busy")
+  tentative_text: Tentative # optional (default "Tentative")
+  oof_text: Out of office   # optional, out-of-office events (default "Out of office")
+  free_text: Free      # optional, cancelled/free occurrences of recurring events (default "Free")
+  refresh_interval: PT15M # optional, asks subscribing clients to refresh this often (not all clients honour it)
+  urls:
+    - https://outlook.office365.com/owa/calendar/xyz/reachcalendar.ics
+
 # CalUnite can also be used to re-host a single calendar and shorten its URL
 doc.ics:
   title: Doctor's appointments
